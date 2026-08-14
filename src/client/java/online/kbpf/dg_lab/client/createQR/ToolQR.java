@@ -10,6 +10,7 @@ import java.util.Map;
 
 import online.kbpf.dg_lab.client.Dg_labClient;
 import online.kbpf.dg_lab.client.Config.ModConfig;
+import online.kbpf.dg_lab.protocol.DgLabV4Protocol;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.MultiFormatWriter;
@@ -30,30 +31,31 @@ public class ToolQR {
     }
 
     public static void CreateQR() {
-        ModConfig modConfig = Dg_labClient.modConfig;
-        String ipAddress = modConfig.getAddress();
-        if(ipAddress.equals("error")) {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client.player != null) {
-                client.player.sendMessage(Text.literal("没有指定的ip地址").withColor(0xFF5555), false);
-            }
-        }
-        else {
-            int port = modConfig.getPort();
-            StringBuilder url = new StringBuilder("https://www.dungeon-lab.com/app-download.php#DGLAB-SOCKET#ws://")
-                    .append(ipAddress)
-                    .append(':')
-                    .append(port)
-                    .append('/')
-                    .append(Dg_labClient.webSocketServer.getControllerId());
-            String filePath = "QR.png";
+        showStatus("正在连接 DG-LAB 官方中继…", 0xFFFF55);
+        Thread.startVirtualThread(() -> {
             try {
+                String url = Dg_labClient.webSocketServer.awaitRelayPairingUrl(8_000L);
+                boolean officialRelay = !url.isBlank();
+                if (url.isBlank()) {
+                    ModConfig config = Dg_labClient.modConfig;
+                    String address = config.getAddress();
+                    if ("error".equals(address)) {
+                        showStatus("官方中继超时，且未找到可用的局域网地址", 0xFF5555);
+                        return;
+                    }
+                    url = DgLabV4Protocol.pairingQrUrl(
+                            address,
+                            config.getPort(),
+                            Dg_labClient.webSocketServer.getLocalControllerId()
+                    );
+                    showStatus("官方中继超时，已改用局域网直连二维码", 0xFFFF55);
+                }
+
                 Map<EncodeHintType, Object> hints = new HashMap<>();
                 hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.H);
                 hints.put(EncodeHintType.CHARACTER_SET, "UTF-8");
 
-                BitMatrix bitMatrix = new MultiFormatWriter().encode(url.toString(), BarcodeFormat.QR_CODE, 300, 300, hints);
-
+                BitMatrix bitMatrix = new MultiFormatWriter().encode(url, BarcodeFormat.QR_CODE, 300, 300, hints);
                 BufferedImage image = new BufferedImage(300, 300, BufferedImage.TYPE_INT_RGB);
                 for (int x = 0; x < 300; x++) {
                     for (int y = 0; y < 300; y++) {
@@ -61,17 +63,34 @@ public class ToolQR {
                     }
                 }
 
-                File qrCodeFile = new File(filePath);
+                File qrCodeFile = new File("QR.png");
                 ImageIO.write(image, "png", qrCodeFile);
-
-
+                LOGGER.info("Created DG-LAB 4 {} pairing QR",
+                        officialRelay ? "official-relay" : "local-network");
+                showStatus(
+                        officialRelay
+                                ? "DG-LAB 4 二维码已生成（官方中继）"
+                                : "DG-LAB 4 二维码已生成（局域网直连）",
+                        0x55FF55
+                );
                 openFile(qrCodeFile);
-            } catch (Exception e) {
-                LOGGER.error("Failed to create or open the DG-LAB QR code", e);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                showStatus("DG-LAB 二维码生成已取消", 0xFF5555);
+            } catch (Exception exception) {
+                LOGGER.error("Failed to create or open the DG-LAB QR code", exception);
+                showStatus("DG-LAB 二维码生成失败，请查看日志", 0xFF5555);
             }
-        }
+        });
+    }
 
-
+    private static void showStatus(String message, int color) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        client.execute(() -> {
+            if (client.player != null) {
+                client.player.sendMessage(Text.literal(message).withColor(color), false);
+            }
+        });
     }
 
     private static void openFile(File file) throws IOException {

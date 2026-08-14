@@ -44,7 +44,13 @@ dependencies {
     include 'com.google.zxing:core:3.5.3'
     implementation 'org.java-websocket:Java-WebSocket:1.5.7'
     include 'org.java-websocket:Java-WebSocket:1.5.7'
+    testImplementation 'com.google.code.gson:gson:2.10.1'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.3'
 
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
 }
 
 processResources {
@@ -107,5 +113,3 @@ publishing {
         // retrieving dependencies.
     }
 }
-
-
