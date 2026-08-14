@@ -1,8 +1,11 @@
 package online.kbpf.dg_lab.client.createQR;
 
+import java.awt.Desktop;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.io.IOException;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 import online.kbpf.dg_lab.client.Dg_labClient;
@@ -12,13 +15,17 @@ import com.google.zxing.EncodeHintType;
 import com.google.zxing.MultiFormatWriter;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
+import com.mojang.logging.LogUtils;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.Text;
+import org.slf4j.Logger;
 
 import javax.imageio.ImageIO;
 
 
 public class ToolQR {
+    private static final Logger LOGGER = LogUtils.getLogger();
+
     private ToolQR() {
     }
 
@@ -33,7 +40,12 @@ public class ToolQR {
         }
         else {
             int port = modConfig.getPort();
-            StringBuilder url = new StringBuilder("https://www.dungeon-lab.com/app-download.php#DGLAB-SOCKET#ws://").append(ipAddress).append(':').append(port).append("/1234-123456789-12345-12345-01");
+            StringBuilder url = new StringBuilder("https://www.dungeon-lab.com/app-download.php#DGLAB-SOCKET#ws://")
+                    .append(ipAddress)
+                    .append(':')
+                    .append(port)
+                    .append('/')
+                    .append(Dg_labClient.webSocketServer.getControllerId());
             String filePath = "QR.png";
             try {
                 Map<EncodeHintType, Object> hints = new HashMap<>();
@@ -53,15 +65,34 @@ public class ToolQR {
                 ImageIO.write(image, "png", qrCodeFile);
 
 
-                ProcessBuilder pb = new ProcessBuilder("cmd", "/c", "start", "", "\"" + qrCodeFile.getAbsolutePath() + "\"");
-                pb.start();
-
-
+                openFile(qrCodeFile);
             } catch (Exception e) {
-                e.printStackTrace();
+                LOGGER.error("Failed to create or open the DG-LAB QR code", e);
             }
         }
 
 
+    }
+
+    private static void openFile(File file) throws IOException {
+        if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
+            try {
+                Desktop.getDesktop().open(file);
+                return;
+            } catch (IOException | UnsupportedOperationException | SecurityException exception) {
+                LOGGER.debug("Desktop API could not open the DG-LAB QR code", exception);
+            }
+        }
+
+        String osName = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        ProcessBuilder opener;
+        if (osName.contains("win")) {
+            opener = new ProcessBuilder("cmd", "/c", "start", "", file.getAbsolutePath());
+        } else if (osName.contains("mac")) {
+            opener = new ProcessBuilder("open", file.getAbsolutePath());
+        } else {
+            opener = new ProcessBuilder("xdg-open", file.getAbsolutePath());
+        }
+        opener.start();
     }
 }
